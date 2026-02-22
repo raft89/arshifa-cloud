@@ -1,0 +1,84 @@
+﻿import { useState, useEffect } from "react";
+import { db, storage, auth } from "../firebase";
+import { collection, addDoc, getDocs, deleteDoc, doc } from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { signOut } from "firebase/auth";
+import { useRouter } from "next/router";
+
+export default function Home() {
+  const router = useRouter();
+  const [file, setFile] = useState(null);
+  const [documents, setDocuments] = useState([]);
+  const [search, setSearch] = useState("");
+  const [section, setSection] = useState("عام");
+
+  useEffect(() => {
+    auth.onAuthStateChanged(user => {
+      if(!user) router.push("/login");
+      else fetchDocuments();
+    });
+  }, []);
+
+  const fetchDocuments = async () => {
+    const querySnapshot = await getDocs(collection(db, "documents"));
+    setDocuments(querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+  }
+
+  const handleUpload = async () => {
+    if(!file) return;
+    const storageRef = ref(storage, `documents/${section}/${file.name}`);
+    await uploadBytes(storageRef, file);
+    const url = await getDownloadURL(storageRef);
+    await addDoc(collection(db, "documents"), { name: file.name, url, section });
+    setFile(null);
+    fetchDocuments();
+  }
+
+  const handleDelete = async (id) => {
+    await deleteDoc(doc(db, "documents", id));
+    fetchDocuments();
+  }
+
+  const filteredDocs = documents.filter(doc => 
+    doc.name.toLowerCase().includes(search.toLowerCase()) ||
+    doc.section.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="p-8 max-w-4xl mx-auto">
+      <div className="flex justify-between mb-4">
+        <h1 className="text-2xl font-bold">أرشفة ذكية</h1>
+        <button onClick={()=>signOut(auth)} className="bg-red-500 text-white px-4 py-1 rounded">خروج</button>
+      </div>
+
+      <div className="mb-4">
+        <select value={section} onChange={e => setSection(e.target.value)} className="border px-2 py-1 mr-2">
+          <option>عام</option>
+          <option>محاسبة</option>
+          <option>مبيعات</option>
+          <option>إدارة</option>
+        </select>
+        <input type="file" onChange={e => setFile(e.target.files[0])} />
+        <button onClick={handleUpload} className="ml-2 bg-blue-500 text-white px-4 py-2 rounded">رفع</button>
+      </div>
+
+      <div className="mb-4">
+        <input type="text" placeholder="ابحث عن مستند..." 
+               value={search} onChange={e => setSearch(e.target.value)}
+               className="border px-2 py-1 w-full" />
+      </div>
+
+      <ul>
+        {filteredDocs.map(doc => (
+          <li key={doc.id} className="mb-2 border-b py-1 flex justify-between items-center">
+            <div>
+              <a href={doc.url} target="_blank" className="text-blue-600">{doc.name}</a>
+              <span className="ml-2 text-gray-500">[{doc.section}]</span>
+            </div>
+            <button onClick={()=>handleDelete(doc.id)} className="text-red-500">حذف</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
